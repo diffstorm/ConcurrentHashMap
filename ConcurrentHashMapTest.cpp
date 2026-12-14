@@ -55,7 +55,7 @@ TEST_F(ConcurrentHashMapTest, ConcurrentInserts)
 
     for(int i = 0; i < NUM_THREADS; ++i)
     {
-        threads.emplace_back([this, i]
+        threads.emplace_back([this, i, ITEMS_PER_THREAD]
         {
             for(int j = 0; j < ITEMS_PER_THREAD; ++j)
             {
@@ -143,7 +143,7 @@ TEST_F(ConcurrentHashMapTest, ConcurrentReadWrite)
     // Readers constantly read values
     for(int i = 0; i < NUM_READERS; ++i)
     {
-        readers.emplace_back([this, &running]
+        readers.emplace_back([this, &running, NUM_WRITERS]
         {
             while(running)
             {
@@ -220,6 +220,86 @@ TEST_F(ConcurrentHashMapTest, HighContentionSingleBucket)
             EXPECT_LE(*result, counter.load());
         }
     }
+}
+
+TEST_F(ConcurrentHashMapTest, ContainsAndFind)
+{
+    EXPECT_FALSE(map_->contains("apple"));
+    EXPECT_FALSE(map_->find("apple").has_value());
+
+    map_->insert("apple", 42);
+    EXPECT_TRUE(map_->contains("apple"));
+    auto found = map_->find("apple");
+    ASSERT_TRUE(found.has_value());
+    EXPECT_EQ(42, *found);
+
+    EXPECT_TRUE(map_->remove("apple"));
+    EXPECT_FALSE(map_->remove("apple"));
+    EXPECT_FALSE(map_->contains("apple"));
+    EXPECT_FALSE(map_->find("apple").has_value());
+}
+
+TEST_F(ConcurrentHashMapTest, SizeEmptyAndClear)
+{
+    EXPECT_TRUE(map_->empty());
+    EXPECT_EQ(0u, map_->size());
+
+    map_->insert("a", 1);
+    map_->insert("b", 2);
+    map_->insert("a", 10); // update existing key should not increase size
+    EXPECT_FALSE(map_->empty());
+    EXPECT_EQ(2u, map_->size());
+
+    map_->remove("missing");
+    EXPECT_EQ(2u, map_->size());
+
+    map_->remove("a");
+    EXPECT_EQ(1u, map_->size());
+
+    map_->clear();
+    EXPECT_TRUE(map_->empty());
+    EXPECT_EQ(0u, map_->size());
+    EXPECT_FALSE(map_->contains("b"));
+}
+
+TEST_F(ConcurrentHashMapTest, ConcurrentClearAndAccess)
+{
+    constexpr int NUM_WORKERS = 4;
+    std::atomic<bool> running{true};
+    std::vector<std::thread> threads;
+
+    for(int i = 0; i < NUM_WORKERS; ++i)
+    {
+        threads.emplace_back([this, i, &running]
+        {
+            int iter = 0;
+            while(running)
+            {
+                std::string key = "k" + std::to_string(i) + "_" + std::to_string(iter % 20);
+                map_->insert(key, iter);
+                (void)map_->contains(key);
+                (void)map_->find(key);
+                (void)map_->size();
+                if(iter % 50 == 0)
+                {
+                    map_->clear();
+                }
+                ++iter;
+            }
+        });
+    }
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    running = false;
+
+    for(auto &t : threads)
+    {
+        t.join();
+    }
+
+    map_->clear();
+    EXPECT_TRUE(map_->empty());
+    EXPECT_EQ(0u, map_->size());
 }
 
 int main(int argc, char **argv)

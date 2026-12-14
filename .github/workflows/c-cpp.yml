@@ -22,22 +22,23 @@ jobs:
     - name: Configure CMake
       run: |
         cmake -B build -DCMAKE_BUILD_TYPE=Debug \
-          -DCMAKE_CXX_FLAGS="-fprofile-arcs -ftest-coverage -fprofile-update=atomic -O0"
+          -DCMAKE_CXX_FLAGS="-fprofile-arcs -ftest-coverage -fprofile-update=atomic -O0 -Wall -Wextra"
 
     - name: Build
       run: cmake --build build --clean-first
 
     - name: Run Tests
       working-directory: ./build
-      run: ./ConcurrentHashMapTest
+      run: ctest --output-on-failure
 
     - name: Generate Coverage Report
       run: |
         lcov --capture --directory ./build --output-file coverage.info \
              --rc geninfo_unexecuted_blocks=1 \
-             --ignore-errors mismatch,negative
-        lcov --remove coverage.info '/usr/*' --output-file coverage.info
-        lcov --list coverage.info || true  # Prevent failure on warnings
+             --ignore-errors inconsistent,mismatch,negative,unused,empty
+        lcov --remove coverage.info '/usr/*' --output-file coverage.info \
+             --ignore-errors inconsistent,mismatch,negative,unused,empty
+        lcov --list coverage.info || true
 
     - name: Upload to Codecov
       uses: codecov/codecov-action@v5
@@ -45,3 +46,47 @@ jobs:
         token: ${{ secrets.CODECOV_TOKEN }}
         file: coverage.info
         fail_ci_if_error: false
+
+  sanitizers:
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: ["address,undefined", "thread"]
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y clang cmake libgtest-dev googletest
+
+    - name: Configure & Build (${{ matrix.sanitizer }})
+      run: |
+        cmake -B build -DCMAKE_BUILD_TYPE=Debug \
+          -DCMAKE_CXX_COMPILER=clang++ \
+          -DCMAKE_CXX_FLAGS="-fsanitize=${{ matrix.sanitizer }} -fno-omit-frame-pointer -Wall -Wextra" \
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=${{ matrix.sanitizer }}"
+        cmake --build build
+
+    - name: Run Tests (${{ matrix.sanitizer }})
+      run: ctest --test-dir build --output-on-failure
+
+  cross-platform:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+        build_type: [Debug, Release]
+    runs-on: ${{ matrix.os }}
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Configure
+      run: cmake -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+
+    - name: Build
+      run: cmake --build build --config ${{ matrix.build_type }}
+
+    - name: Test
+      run: ctest --test-dir build -C ${{ matrix.build_type }} --output-on-failure

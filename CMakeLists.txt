@@ -7,7 +7,16 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Find required packages
-find_package(GTest REQUIRED)
+find_package(GTest QUIET)
+if(NOT GTest_FOUND)
+    include(FetchContent)
+    FetchContent_Declare(
+        googletest
+        URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.zip
+    )
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(googletest)
+endif()
 find_package(Threads REQUIRED)
 
 # Basic Demo executable
@@ -34,8 +43,8 @@ add_executable(ConcurrentHashMapTest
 )
 target_link_libraries(ConcurrentHashMapTest 
     PRIVATE 
-    GTest::GTest 
-    GTest::Main 
+    GTest::gtest 
+    GTest::gtest_main 
     Threads::Threads
 )
 
