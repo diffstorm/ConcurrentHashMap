@@ -36,7 +36,6 @@ int main()
 {
     ConcurrentHashMap<std::string, int> concurrentMap;
     std::atomic<bool> startFlag{false};
-    std::mutex coutMutex;
     // === Basic Functionality Test ===
     std::cout << "=== Basic Operations ===\n";
     concurrentMap.insert("apple", 10);
